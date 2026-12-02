@@ -286,31 +286,171 @@ bootstrap_results |>
 ```
 The zoomed plot shows the central portion of the coefficient ratio distribution; extreme estimates outside this range remain included in the confidence interval calculation.
 
-```{r}
 
+
+# Problem 3
+
+# Data import and cleaning
+```{r}
+birthweight_raw =
+  read_csv("data/birthweight.csv")
+
+birthweight_raw |>
+  summarise(across(everything(), \(x) sum(is.na(x)))) |>
+  knitr::kable()
+
+birthweight_df =
+  birthweight_raw |>
+  mutate(
+    babysex = factor(
+      babysex,
+      levels = c(1, 2),
+      labels = c("Male", "Female")
+    ),
+    frace = factor(
+      frace,
+      levels = c(1, 2, 3, 4, 8, 9),
+      labels = c(
+        "White", "Black", "Asian",
+        "Puerto Rican", "Other", "Unknown"
+      )
+    ),
+    mrace = factor(
+      mrace,
+      levels = c(1, 2, 3, 4, 8),
+      labels = c(
+        "White", "Black", "Asian",
+        "Puerto Rican", "Other"
+      )
+    ),
+    malform = factor(
+      malform,
+      levels = c(0, 1),
+      labels = c("Absent", "Present")
+    )
+  )
+
+birthweight_df |>
+  glimpse()
+```
+# Proposed regression model
+I selected infant sex, head circumference, birth length, gestational age, maternal height, pre-pregnancy weight, and smoking as plausible predictors of birthweight. I included main effects only.
+```{r}
+birthweight_fit =
+  lm(
+    bwt ~ babysex + bhead + blength + gaweeks +
+      mheight + ppwt + smoken,
+    data = birthweight_df
+  )
+
+birthweight_fit |>
+  broom::tidy() |>
+  knitr::kable(digits = 3)
+```
+
+# Residual diagnostics
+
+```{r}
+birthweight_df |>
+  modelr::add_predictions(birthweight_fit) |>
+  modelr::add_residuals(birthweight_fit) |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.3) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    title = "Residuals versus fitted birthweight",
+    x = "Fitted birthweight (grams)",
+    y = "Residual (grams)"
+  )
+```
+Residuals were generally centered around zero in the main fitted-value range. However, several large positive residuals at low fitted values and uneven scatter suggest possible model inadequacy.
+
+
+# Cross-validation
+```{r}
+set.seed(1)
+
+cv_df =
+  modelr::crossv_mc(
+    birthweight_df,
+    n = 100,
+    test = 0.2
+  ) |>
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  ) |>
+  mutate(
+    proposed_model = map(
+      train,
+      \(df) lm(
+        bwt ~ babysex + bhead + blength + gaweeks +
+          mheight + ppwt + smoken,
+        data = df
+      )
+    ),
+    simple_model = map(
+      train,
+      \(df) lm(
+        bwt ~ blength + gaweeks,
+        data = df
+      )
+    ),
+    interaction_model = map(
+      train,
+      \(df) lm(
+        bwt ~ bhead * blength * babysex,
+        data = df
+      )
+    )
+  )
 ```
 
 
+# Prediction error comparison
 ```{r}
+cv_results =
+  cv_df |>
+  mutate(
+    rmse_proposed = map2_dbl(
+      proposed_model, test,
+      \(model, df) modelr::rmse(model, data = df)
+    ),
+    rmse_simple = map2_dbl(
+      simple_model, test,
+      \(model, df) modelr::rmse(model, data = df)
+    ),
+    rmse_interaction = map2_dbl(
+      interaction_model, test,
+      \(model, df) modelr::rmse(model, data = df)
+    )
+  ) |>
+  select(.id, starts_with("rmse")) |>
+  pivot_longer(
+    cols = starts_with("rmse"),
+    names_to = "model",
+    names_prefix = "rmse_",
+    values_to = "rmse"
+  )
 
+cv_results |>
+  group_by(model) |>
+  summarise(
+    mean_rmse = mean(rmse),
+    .groups = "drop"
+  ) |>
+  knitr::kable(digits = 2)
+
+cv_results |>
+  ggplot(aes(x = model, y = rmse)) +
+  geom_boxplot() +
+  labs(
+    title = "Cross-validated prediction error",
+    x = "Model",
+    y = "Test RMSE (grams)"
+  )
 ```
-
-
-```{r}
-
-```
-
-
-```{r}
-
-```
-
-
-
-```{r}
-
-```
-
+I compared the three models using 100 Monte Carlo cross-validation splits, each with 80% training data and 20% test data. All models used the same splits, and prediction error was measured by test RMSE.
 
 ```{r}
 
