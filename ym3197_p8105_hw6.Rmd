@@ -1,0 +1,247 @@
+---
+title: "p8105_hw6_ym3197"
+author: "Yichuan Ma"
+date: "2026-12-02"
+output:github_document
+---
+
+```{r}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 6
+)
+
+library(tidyverse)
+
+theme_set(theme_minimal())
+```
+
+# Problem 1
+
+# Data import and cleaning
+
+```{r}
+homicide_raw =
+  read_csv("data/homicide-data.csv")
+
+homicide_raw |>
+  select(city, state, disposition, victim_age, victim_sex, victim_race) |>
+  head()
+```
+
+
+
+```{r}
+homicide_df =
+  homicide_raw |>
+  mutate(
+    city_state = str_c(city, state, sep = ", "),
+    resolved = as.numeric(disposition == "Closed by arrest"),
+    victim_age = as.numeric(victim_age)
+  ) |>
+  filter(
+    city_state != "Dallas, TX",
+    city_state != "Phoenix, AZ",
+    city_state != "Kansas City, MO",
+    city_state != "Tulsa, AL",
+    victim_race == "White" | victim_race == "Black",
+    victim_sex == "Female" | victim_sex == "Male"
+  ) |>
+  mutate(
+    victim_sex = fct_relevel(victim_sex, "Female"),
+    victim_race = fct_relevel(victim_race, "White")
+  ) |>
+  select(city_state, resolved, victim_age, victim_sex, victim_race) |>
+  drop_na()
+
+homicide_df |>
+  summarise(
+    n_homicides = n(),
+    n_cities = n_distinct(city_state)
+  )
+```
+I combined city and state, coded cases closed by arrest as resolved, and converted age to numeric. I excluded the four specified cities, retained White and Black victims, and removed records with unknown sex or missing analysis variables. Female and White were the reference groups.
+
+# Baltimore logistic regression
+```{r}
+baltimore_df =
+  homicide_df |>
+  filter(city_state == "Baltimore, MD")
+
+baltimore_fit =
+  glm(
+    resolved ~ victim_age + victim_sex + victim_race,
+    data = baltimore_df,
+    family = binomial()
+  )
+
+baltimore_results =
+  baltimore_fit |>
+  broom::tidy(conf.int = TRUE) |>
+  filter(term == "victim_sexMale") |>
+  mutate(
+    OR = exp(estimate),
+    CI_lower = exp(conf.low),
+    CI_upper = exp(conf.high)
+  ) |>
+  select(term, OR, CI_lower, CI_upper)
+
+baltimore_results |>
+  knitr::kable(digits = 3)
+```
+In Baltimore, male victims had lower odds of case resolution than female victims after adjusting for age and race (adjusted OR = 0.426, 95% CI: 0.324–0.558).
+
+# Logistic regression for each city
+```{r}
+city_results =
+  homicide_df |>
+  nest(data = -city_state) |>
+  mutate(
+    model = map(
+      data,
+      \(df) glm(
+        resolved ~ victim_age + victim_sex + victim_race,
+        data = df,
+        family = binomial()
+      )
+    ),
+    results = map(model, \(fit) broom::tidy(fit, conf.int = TRUE))
+  ) |>
+  select(city_state, results) |>
+  unnest(results) |>
+  filter(term == "victim_sexMale") |>
+  mutate(
+    OR = exp(estimate),
+    CI_lower = exp(conf.low),
+    CI_upper = exp(conf.high)
+  ) |>
+  select(city_state, OR, CI_lower, CI_upper)
+
+city_results |>
+  arrange(OR) |>
+  knitr::kable(digits = 3)
+```
+
+
+
+# Adjusted odds ratios across cities 
+```{r city_or_plot, fig.height=10}
+city_results |>
+  mutate(
+    city_state = fct_reorder(city_state, OR)
+  ) |>
+  ggplot(aes(x = city_state, y = OR)) +
+  geom_point() +
+  geom_errorbar(
+    aes(ymin = CI_lower, ymax = CI_upper),
+    width = 0.2
+  ) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  coord_flip() +
+  labs(
+    title = "Adjusted odds ratios for homicide resolution",
+    subtitle = "Male versus female victims, adjusted for age and race",
+    x = "City",
+    y = "Adjusted odds ratio (95% CI)"
+  )
+```
+Most cities had adjusted odds ratios below 1, suggesting lower odds of case resolution for male victims after adjusting for age and race. New York had the lowest estimated OR, while Albuquerque had the highest. Several confidence intervals included 1, and some were wide, indicating substantial uncertainty.
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+
+```{r}
+
+```
+
+
+
+```{r}
+
+```
+
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+
+
+```{r}
+
+```
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+summary(cars)
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
