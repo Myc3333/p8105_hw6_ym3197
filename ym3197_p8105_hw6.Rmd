@@ -2,7 +2,7 @@
 title: "p8105_hw6_ym3197"
 author: "Yichuan Ma"
 date: "2026-12-02"
-output:github_document
+output: github_document
 ---
 
 ```{r}
@@ -149,38 +149,142 @@ city_results |>
   )
 ```
 Most cities had adjusted odds ratios below 1, suggesting lower odds of case resolution for male victims after adjusting for age and race. New York had the lowest estimated OR, while Albuquerque had the highest. Several confidence intervals included 1, and some were wide, indicating substantial uncertainty.
-```{r}
 
+
+# Problem 2
+
+# Data preparation
+```{r}
+library(p8105.datasets)
+
+data("weather_df")
+
+weather_clean =
+  weather_df |>
+  filter(name == "CentralPark_NY") |>
+  select(tmax, tmin, prcp) |>
+  drop_na()
+
+weather_clean |>
+  summarise(
+    n_observations = n()
+  )
+```
+I restricted the weather data to Central Park and removed observations with missing values in tmax, tmin, or prcp.
+
+# Bootstrap samples and model fitting
+```{r}
+set.seed(1)
+
+weather_boot =
+  weather_clean |>
+  modelr::bootstrap(n = 5000) |>
+  mutate(
+    model = map(
+      strap,
+      \(df) lm(tmax ~ tmin + prcp, data = df)
+    ),
+    glance = map(model, broom::glance),
+    tidy = map(model, broom::tidy)
+  )
+
+weather_boot |>
+  summarise(
+    n_bootstrap = n()
+  )
 ```
 
-
+# Extract bootstrap estimates
 ```{r}
+r_squared_results =
+  weather_boot |>
+  select(.id, glance) |>
+  unnest(glance) |>
+  select(.id, r_squared = r.squared)
 
+coefficient_results =
+  weather_boot |>
+  select(.id, tidy) |>
+  unnest(tidy) |>
+  filter(term == "tmin" | term == "prcp") |>
+  select(.id, term, estimate) |>
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
+  ) |>
+  mutate(
+    coefficient_ratio = tmin / prcp
+  ) |>
+  select(.id, coefficient_ratio)
+
+bootstrap_results =
+  left_join(
+    r_squared_results,
+    coefficient_results,
+    by = ".id"
+  )
+
+bootstrap_results |>
+  head()
 ```
 
-
+# Bootstrap distributions
 ```{r}
+bootstrap_results |>
+  ggplot(aes(x = r_squared)) +
+  geom_histogram(bins = 40) +
+  labs(
+    title = "Bootstrap distribution of R-squared",
+    x = "R-squared",
+    y = "Count"
+  )
 
+bootstrap_results |>
+  ggplot(aes(x = coefficient_ratio)) +
+  geom_histogram(bins = 40) +
+  labs(
+    title = "Bootstrap distribution of the coefficient ratio",
+    x = "Coefficient of tmin / coefficient of prcp",
+    y = "Count"
+  )
 ```
 
-
-
-```{r}
-
-```
-
-
+# Bootstrap confidence intervals
 
 ```{r}
+bootstrap_ci =
+  bootstrap_results |>
+  pivot_longer(
+    cols = c(r_squared, coefficient_ratio),
+    names_to = "statistic",
+    values_to = "estimate"
+  ) |>
+  group_by(statistic) |>
+  summarise(
+    CI_lower = quantile(estimate, 0.025),
+    CI_upper = quantile(estimate, 0.975),
+    .groups = "drop"
+  )
 
+bootstrap_ci |>
+  knitr::kable(digits = 3)
 ```
+The bootstrap distribution of R-squared was approximately bell-shaped, with a 95% percentile CI of 0.894–0.928. The coefficient ratio had extreme values and a wide 95% percentile CI of −5616.445 to 4586.923, reflecting instability when the estimated precipitation coefficient was near zero.
 
-
-
+# Coefficient ratio: zoomed view
 ```{r}
-
+bootstrap_results |>
+  ggplot(aes(x = coefficient_ratio)) +
+  geom_histogram(binwidth = 100) +
+  coord_cartesian(xlim = c(-6000, 6000)) +
+  labs(
+    title = "Bootstrap coefficient ratio: zoomed view",
+    subtitle = "View restricted to -6000 to 6000; all estimates retained",
+    x = "Coefficient of tmin / coefficient of prcp",
+    y = "Count"
+  )
 ```
-
+The zoomed plot shows the central portion of the coefficient ratio distribution; extreme estimates outside this range remain included in the confidence interval calculation.
 
 ```{r}
 
